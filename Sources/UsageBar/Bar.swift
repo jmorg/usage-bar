@@ -10,9 +10,12 @@ enum PaceInk {
     static let over = NSColor(srgbRed: 0xe5 / 255, green: 0x48 / 255, blue: 0x4d / 255, alpha: 1)
 }
 
-struct BarAccount { var label: String; var five: UsageWindow; var week: UsageWindow; var stale = false }
+struct BarAccount { var label: String; var five: UsageWindow; var week: UsageWindow; var stale = false; var noData = false }
 
 enum BarVariant: String, CaseIterable { case numerals, tracks, rings }
+
+/// Both windows reset since the last reading: nothing in use.
+func isIdle(_ a: BarAccount) -> Bool { a.five.resetsAt.map { $0 <= Date() } ?? true && (a.week.resetsAt.map { $0 <= Date() } ?? true) }
 
 func renderBar(_ v: BarVariant, _ accts: [BarAccount], now: Date, ink: NSColor) -> NSImage {
     let labelFont = NSFont.systemFont(ofSize: 10, weight: .bold)
@@ -22,6 +25,7 @@ func renderBar(_ v: BarVariant, _ accts: [BarAccount], now: Date, ink: NSColor) 
     func body(_ a: BarAccount) -> CGFloat {
         switch v {
         case .numerals:
+            if a.noData || isIdle(a) { return ((a.noData ? "…" : "–") as NSString).size(withAttributes: [.font: digits]).width + 6 }
             return [a.five, a.week].map { ((($0.current(at: now).pace(at: now) == .over) ? "▲" : "") + percent($0.current(at: now).usedPercent) as NSString).size(withAttributes: [.font: digits]).width + 6 }.max()!
         case .tracks: return 22
         case .rings: return 17
@@ -38,6 +42,9 @@ func renderBar(_ v: BarVariant, _ accts: [BarAccount], now: Date, ink: NSColor) 
             let bw = body(a)
             let wins = [a.week.current(at: now), a.five.current(at: now)]
             switch v {
+            case .numerals where a.noData || isIdle(a):
+                let s = (a.noData ? "…" : "–") as NSString
+                s.draw(at: NSPoint(x: x + 3, y: 4.5), withAttributes: [.font: digits, .foregroundColor: ink.withAlphaComponent(0.55 * alpha)])
             case .numerals:
                 for (r, w) in wins.enumerated() {
                     let y: CGFloat = r == 0 ? 10 : 0
@@ -47,7 +54,7 @@ func renderBar(_ v: BarVariant, _ accts: [BarAccount], now: Date, ink: NSColor) 
                     let tw = s.size(withAttributes: [.font: digits]).width
                     if over {
                         PaceInk.over.setFill()
-                        NSBezierPath(roundedRect: NSRect(x: x + bw - tw - 6, y: y + 0.5, width: tw + 6, height: 10), xRadius: 5, yRadius: 5).fill()
+                        NSBezierPath(roundedRect: NSRect(x: x + bw - tw - 6, y: y + 1, width: tw + 6, height: 9), xRadius: 4.5, yRadius: 4.5).fill()
                     }
                     s.draw(at: NSPoint(x: x + bw - tw - 3, y: y - 0.5), withAttributes: [
                         .font: digits, .foregroundColor: over ? .white : ink.withAlphaComponent((idle ? 0.55 : 1) * alpha)])

@@ -7,13 +7,26 @@ struct AccountState {
     var snapshot: UsageSnapshot?
     var error: String?
     var identity: String?
+    var rateLimited = false
 }
+
+/// The last good reading per account, so a relaunch shows numbers at once instead of a blank bar.
+struct CachedAccount: Codable { var snapshot: UsageSnapshot; var identity: String? }
+
+let cacheURL: URL = {
+    let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("UsageBar", isDirectory: true)
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    return dir.appendingPathComponent("last-readings.json")
+}()
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     lazy var item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     var states: [String: AccountState] = [:]
     var refreshing = false
+    var backoff: TimeInterval = 60
+    var retryTask: Task<Void, Never>?
     let refreshEvery: TimeInterval = 5 * 60
 
     func applicationDidFinishLaunching(_ note: Notification) {
@@ -24,9 +37,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if let i = CommandLine.arguments.firstIndex(of: "--snapshot") {
             let dir = URL(fileURLWithPath: CommandLine.arguments.dropFirst(i + 1).first ?? "snapshots")
-            Task { await writeSnapshots(to: dir); exit(0) }
+            let cached = CommandLine.arguments.contains("--cached")
+            Task { await writeSnapshots(to: dir, cached: cached); exit(0) }
             return
         }
+        loadCache()
         let menu = NSMenu()
         menu.delegate = self
         menu.autoenablesItems = false
@@ -65,14 +80,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 case .success(let r):
                     s.snapshot = r.snapshot
                     s.error = nil
+                    s.rateLimited = false
                     if let i = r.identity { s.identity = i }
                 case .failure(let e):
                     s.error = e.localizedDescription  // keep the last good snapshot
+                    if case FetchError.rateLimited = e { s.rateLimited = true }
                 }
                 states[id] = s
             }
         }
+        saveCache()
         redraw()
+        scheduleRetryIfRateLimited()
+    }
+
+    /// The usage endpoint rate-limits bursts. Retry after 1, 2, then 4 minutes rather than
+    /// waiting for the next 5-minute refresh.
+    func scheduleRetryIfRateLimited() {
+        guard states.values.contains(where: \.rateLimited) else { backoff = 60; return }
+        retryTask?.cancel()
+        let delay = backoff
+        backoff = min(backoff * 2, 240)
+        retryTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(delay))
+            if !Task.isCancelled { await self.refresh() }
+        }
+    }
+
+    func loadCache() {
+        guard let data = try? Data(contentsOf: cacheURL),
+              let cached = try? JSONDecoder().decode([String: CachedAccount].self, from: data) else { return }
+        for (id, c) in cached where accounts.contains(where: { $0.id == id }) {
+            states[id] = AccountState(snapshot: c.snapshot, error: "Last reading; refreshing…", identity: c.identity)
+        }
+    }
+
+    func saveCache() {
+        let cached = states.compactMapValues { s in s.snapshot.map { CachedAccount(snapshot: $0, identity: s.identity) } }
+        if let data = try? JSONEncoder().encode(cached) { try? data.write(to: cacheURL, options: .atomic) }
     }
 
     // MARK: Menu-bar image
@@ -114,8 +159,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if i > 0 { out.append(nil) }
             out.append(panel(for: a, now: now))
         }
-        out.append(nil)
-        out.append(AnyView(PanelFooter(text: footerText(now: now))))
+        let footer = footerText(now: now)
+        if !footer.isEmpty {
+            out.append(nil)
+            out.append(AnyView(PanelFooter(text: footer)))
+        }
         return out
     }
 
@@ -134,10 +182,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let isCodex = { if case .codex = a.kind { true } else { false } }()
         let plan = st?.snapshot?.plan?.capitalized
         let title = [isCodex ? "Codex" : "Claude", plan].compactMap { $0 }.joined(separator: " ")
-        let caption = isCodex ? "" : (st?.identity?.replacingOccurrences(of: "Claude · ", with: "") ?? "")
+        let email = st?.identity?.replacingOccurrences(of: "Claude · ", with: "")
+        let caption = isCodex ? "OpenAI" : (email?.split(separator: "@").last.map(String.init) ?? "")
         let timeFmt = DateFormatter(); timeFmt.dateFormat = "h:mm a"
         let dayFmt = DateFormatter(); dayFmt.dateFormat = "EEE h a"
-        let runFmt = DateFormatter(); runFmt.dateFormat = "EEE h a"
         var rows: [WindowRowModel] = []
         var idle: String?
         if let snap = st?.snapshot {
@@ -146,14 +194,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let since = DateFormatter(); since.dateFormat = "MMM d"
                 idle = "idle since \(since.string(from: snap.fetchedAt))"
             }
-            for (name, w, fmt) in [("Weekly", week, dayFmt), ("5-hour", five, timeFmt)] {
-                let reset = w.resetsAt.map { "resets \(fmt.string(from: $0)) · in \(shortDuration($0.timeIntervalSince(now)))" } ?? "no reset pending"
-                let out = w.runOutDate(at: now).map { (w.length > 86400 ? runFmt : timeFmt).string(from: $0) }
-                rows.append(WindowRowModel(name: name, window: w, reset: reset, runOut: out))
-            }
+            rows.append(WindowRowModel(name: "Week", window: week,
+                reset: week.resetsAt.map { dayFmt.string(from: $0) } ?? "—",
+                runOut: week.runOutDate(at: now).map { dayFmt.string(from: $0) }))
+            rows.append(WindowRowModel(name: "5h", window: five,
+                reset: five.resetsAt.map { "in \(shortDuration($0.timeIntervalSince(now)))" } ?? "—",
+                runOut: five.runOutDate(at: now).map { timeFmt.string(from: $0) }))
         }
-        return AnyView(AccountGroup(title: title, caption: caption, rows: rows, idleLine: idle,
-                                    warning: st?.error ?? (st?.snapshot == nil ? "Loading…" : nil), now: now))
+        let warning = st?.error ?? (st?.snapshot == nil ? "Loading…" : nil)
+        return AnyView(AccountGroup(badge: a.short, title: title, caption: caption, help: email, rows: rows,
+                                    idleLine: idle, warning: warning, now: now))
     }
 
     func addCommands(to menu: NSMenu) {

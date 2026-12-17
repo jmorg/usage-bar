@@ -1,7 +1,7 @@
 import Foundation
 
 /// One rate-limit window (the 5-hour or the weekly one) as a provider reported it.
-public struct UsageWindow: Equatable, Sendable {
+public struct UsageWindow: Equatable, Sendable, Codable {
     public var usedPercent: Double
     public var resetsAt: Date?
     public var length: TimeInterval
@@ -82,7 +82,7 @@ public enum Pace: Equatable, Sendable {
     }
 }
 
-public struct UsageSnapshot: Equatable, Sendable {
+public struct UsageSnapshot: Equatable, Sendable, Codable {
     public var fiveHour: UsageWindow
     public var weekly: UsageWindow
     public var fetchedAt: Date

@@ -9,7 +9,7 @@ extension AppDelegate {
         accounts.map { a in
             let s = states[a.id]?.snapshot
             let blank = UsageWindow(usedPercent: 0, resetsAt: nil, length: UsageWindow.fiveHours)
-            return BarAccount(label: a.short, five: s?.fiveHour ?? blank, week: s?.weekly ?? blank)
+            return BarAccount(label: a.short, five: s?.fiveHour ?? blank, week: s?.weekly ?? blank, noData: s == nil)
         }
     }
 
