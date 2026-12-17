@@ -1,17 +1,17 @@
 # UsageBar
 
 A macOS menu-bar meter for three AI plan limits: two Claude logins and OpenAI Codex. Each
-account shows its 5-hour usage (top) over its weekly usage (bottom). Each number is colored
-by pace against an even spend across its window:
+account shows its 5-hour usage (top) over its weekly usage (bottom).
 
-- green: under pace (more than 10 points below even)
-- normal text color: on pace (within 10 points)
-- red: ahead of pace (more than 10 points above)
-- faded: pace unknown or idle; a dimmed column means the last refresh failed
+The bar stays calm: a number only changes when its window is **ahead of an even pace** (more
+than 10 points over), and then it turns into a red pill. The pill is a change of shape as well
+as color on purpose: on a tinted menu bar, red text measured 1.00:1 against the background.
+Faded numbers mean idle or a failed refresh.
 
-The dropdown shows, for each window, the usage, the signed pace in points (`−58 pts`), a bar
-with a tick where an even spend would be by now, the reset time and countdown, and where you
-are heading by reset at the current rate.
+The dropdown gives each account a chart of its week: the dashed diagonal is an even spend, the
+shaded triangle is the budget so far, the dot is now, and the dotted line projects the current
+rate to the reset. Below it, each window shows its usage, the distance from even pace in points
+(blue under, red over; a colorblind-safe pair), and when it refills.
 
 To move the item, hold ⌘ and drag it in the menu bar; the position is remembered.
 
@@ -24,6 +24,8 @@ swift test              # pace, projection and parser tests
 ```
 
 `--snapshot` is the quick check for a UI change: about a second per pass, no screen or click needed.
+`--variants <dir>` renders the three bar treatments (numerals, tracks, rings) side by side on a
+tinted, dark and light bar, with a labelled demo over-pace state.
 
 Turn on **Open at Login** from the dropdown.
 
