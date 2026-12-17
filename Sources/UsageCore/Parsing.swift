@@ -74,9 +74,12 @@ public func parseCodexAPI(_ data: Data, now: Date) throws -> UsageSnapshot {
 private func snapshot(from windows: [UsageWindow], fetchedAt: Date, source: String) throws -> UsageSnapshot {
     guard !windows.isEmpty else { throw ParseError.shape("no windows") }
     let sorted = windows.sorted { $0.length < $1.length }
-    let short = sorted.first { $0.length < 24 * 3600 } ?? UsageWindow(usedPercent: 0, resetsAt: nil, length: UsageWindow.fiveHours)
+    let short = sorted.first { $0.length < 24 * 3600 }
     let long = sorted.last { $0.length >= 24 * 3600 } ?? UsageWindow(usedPercent: 0, resetsAt: nil, length: UsageWindow.week)
-    return UsageSnapshot(fiveHour: short, weekly: long, fetchedAt: fetchedAt, source: source)
+    var snap = UsageSnapshot(fiveHour: short ?? UsageWindow(usedPercent: 0, resetsAt: nil, length: UsageWindow.fiveHours),
+                             weekly: long, fetchedAt: fetchedAt, source: source)
+    if short == nil { snap.fiveHourLimited = false }
+    return snap
 }
 
 /// Finds the last `rate_limits` object in a Codex session log.
@@ -100,4 +103,11 @@ public func jwtExpiry(_ token: String) -> Date? {
           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
           let exp = number(obj["exp"]) else { return nil }
     return Date(timeIntervalSince1970: exp)
+}
+
+/// "prolite" -> "Pro Lite", "plus" -> "Plus".
+public func planDisplayName(_ raw: String) -> String {
+    let known = ["prolite": "Pro Lite", "pro": "Pro", "plus": "Plus", "team": "Team", "max": "Max",
+                 "enterprise": "Enterprise", "business": "Business", "free": "Free", "edu": "Edu"]
+    return known[raw.lowercased()] ?? raw.capitalized
 }

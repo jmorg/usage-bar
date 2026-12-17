@@ -88,6 +88,10 @@ public struct UsageSnapshot: Equatable, Sendable, Codable {
     public var fetchedAt: Date
     public var source: String
     public var plan: String?
+    /// False when the plan reports no 5-hour window at all (e.g. a weekly-only plan).
+    /// Optional so readings saved before this field existed still decode.
+    public var fiveHourLimited: Bool?
+    public var hasFiveHour: Bool { fiveHourLimited ?? true }
 
     public init(fiveHour: UsageWindow, weekly: UsageWindow, fetchedAt: Date, source: String, plan: String? = nil) {
         self.plan = plan

@@ -76,3 +76,39 @@ let now = Date(timeIntervalSince1970: 1_800_000_000)
     #expect(UsageWindow(usedPercent: 30, resetsAt: reset, length: UsageWindow.week).runOutDate(at: now) == nil)
     #expect(UsageWindow(usedPercent: 0, resetsAt: reset, length: UsageWindow.week).runOutDate(at: now) == nil)
 }
+
+@Test func codexRenewalKeepsEverythingButTheTokens() throws {
+    let original = #"{"auth_mode":"chatgpt","OPENAI_API_KEY":null,"last_refresh":"2026-11-27T15:29:34Z","tokens":{"id_token":"old-id","access_token":"old-access","refresh_token":"old-refresh","account_id":"acct-1"}}"#
+    let out = try mergeRenewedCodexAuth(Data(original.utf8),
+        renewal: ["access_token": "new-access", "refresh_token": "new-refresh", "id_token": "new-id", "expires_in": 864000],
+        now: now)
+    let obj = try #require(JSONSerialization.jsonObject(with: out) as? [String: Any])
+    let tokens = try #require(obj["tokens"] as? [String: Any])
+    #expect(tokens["access_token"] as? String == "new-access")
+    #expect(tokens["refresh_token"] as? String == "new-refresh")
+    #expect(tokens["id_token"] as? String == "new-id")
+    #expect(tokens["account_id"] as? String == "acct-1")
+    #expect(tokens["expires_in"] == nil)
+    #expect(obj["auth_mode"] as? String == "chatgpt")
+    #expect(obj["OPENAI_API_KEY"] is NSNull)
+    #expect((obj["last_refresh"] as? String)?.hasPrefix("2027-01-15") == true)
+}
+
+@Test func codexRenewalWithoutAccessTokenWritesNothing() {
+    let original = #"{"tokens":{"access_token":"a","refresh_token":"r"}}"#
+    #expect(throws: (any Error).self) {
+        try mergeRenewedCodexAuth(Data(original.utf8), renewal: ["error": "invalid_grant"], now: now)
+    }
+}
+
+@Test func weeklyOnlyPlanHasNoFiveHourWindow() throws {
+    // Shape returned for a "prolite" plan: one weekly window, no secondary.
+    let json = #"{"plan_type":"prolite","rate_limit":{"primary_window":{"used_percent":0,"limit_window_seconds":604800,"reset_after_seconds":604800,"reset_at":1798149955},"secondary_window":null}}"#
+    let s = try parseCodexAPI(Data(json.utf8), now: now)
+    #expect(s.hasFiveHour == false)
+    #expect(s.weekly.length == UsageWindow.week)
+    #expect(s.plan.map(planDisplayName) == "Pro Lite")
+    // A two-window plan still reports both.
+    let both = #"{"rate_limit":{"primary_window":{"used_percent":2,"limit_window_seconds":18000,"reset_at":1},"secondary_window":{"used_percent":18,"limit_window_seconds":604800,"reset_at":2}}}"#
+    #expect(try parseCodexAPI(Data(both.utf8), now: now).hasFiveHour)
+}

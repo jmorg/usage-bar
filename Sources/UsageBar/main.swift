@@ -43,11 +43,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let refreshEvery: TimeInterval = 5 * 60
 
     func applicationDidFinishLaunching(_ note: Notification) {
-        if let i = CommandLine.arguments.firstIndex(of: "--variants") {
-            let dir = URL(fileURLWithPath: CommandLine.arguments.dropFirst(i + 1).first ?? "variants")
-            Task { await writeVariants(to: dir); exit(0) }
-            return
-        }
         if let i = CommandLine.arguments.firstIndex(of: "--snapshot") {
             let dir = URL(fileURLWithPath: CommandLine.arguments.dropFirst(i + 1).first ?? "snapshots")
             let cached = CommandLine.arguments.contains("--cached")
@@ -90,6 +85,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             for await (id, result) in group {
                 var s = states[id] ?? AccountState()
                 switch result {
+                case .success(let r) where s.snapshot.map({ r.snapshot.fetchedAt < $0.fetchedAt }) ?? false:
+                    // A fallback older than what we hold (e.g. Codex's local log when the live
+                    // call failed) must not replace a newer reading.
+                    s.error = "Couldn't get a live reading · showing the \(HourFormatter(withDay: false).string(from: s.snapshot!.fetchedAt)) reading"
                 case .success(let r):
                     s.snapshot = r.snapshot
                     s.error = nil
@@ -146,11 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func barImage(now: Date) -> NSImage {
-        var accts = liveBarAccounts()
-        for (i, a) in accounts.enumerated() {
-            accts[i].stale = states[a.id]?.snapshot == nil || states[a.id]?.error != nil
-        }
-        return renderBar(.numerals, accts, now: now, ink: .labelColor)
+        renderBar(barAccounts(), now: now, ink: .labelColor)
     }
 
     // MARK: Dropdown
@@ -196,7 +191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func panel(for a: Account, now: Date) -> AnyView {
         let st = states[a.id]
         let isCodex = { if case .codex = a.kind { true } else { false } }()
-        let plan = st?.snapshot?.plan?.capitalized
+        let plan = st?.snapshot?.plan.map(planDisplayName)
         let title = [isCodex ? "Codex" : "Claude", plan].compactMap { $0 }.joined(separator: " ")
         let email = st?.identity?.replacingOccurrences(of: "Claude · ", with: "")
         let caption = isCodex ? "OpenAI" : (email?.split(separator: "@").last.map(String.init) ?? "")
@@ -204,13 +199,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let dayFmt = HourFormatter(withDay: true)
         var rows: [WindowRowModel] = []
         var idle: String?
+        var note: String?
         if let snap = st?.snapshot {
             let week = snap.weekly.current(at: now), five = snap.fiveHour.current(at: now)
             if week.resetsAt == nil && five.resetsAt == nil {
                 let since = DateFormatter(); since.dateFormat = "MMM d"
                 idle = "idle since \(since.string(from: snap.fetchedAt))"
             }
-            for (name, w, fmt) in [("5h", five, timeFmt), ("Week", week, dayFmt)] {
+            let windows = snap.hasFiveHour ? [("5h", five, timeFmt), ("Week", week, dayFmt)] : [("Week", week, dayFmt)]
+            if !snap.hasFiveHour { note = "No 5-hour limit on this plan" }
+            for (name, w, fmt) in windows {
                 let out = w.runOutDate(at: now)
                 rows.append(WindowRowModel(
                     name: name, window: w,
@@ -220,7 +218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     runOutLead: zip2(out, w.resetsAt).map { shortDuration($1.timeIntervalSince($0)) }))
             }
         }
-        let warning = st?.error ?? (st?.snapshot == nil ? "Loading…" : nil)
+        let warning = st?.error ?? (st?.snapshot == nil ? "Loading…" : note)
         return AnyView(AccountGroup(badge: a.short, title: title, caption: caption, help: email, rows: rows,
                                     idleLine: idle, warning: warning, now: now))
     }
