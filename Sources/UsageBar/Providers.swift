@@ -39,7 +39,7 @@ let accounts: [Account] = [
     Account(id: "claude-1", short: "C1", name: "Claude #1", kind: .claude(configDir: nil)),
     Account(id: "claude-2", short: "C2", name: "Claude #2",
             kind: .claude(configDir: userHome.appendingPathComponent(".claude-tac").path)),
-    Account(id: "openai", short: "AI", name: "OpenAI · Codex",
+    Account(id: "openai", short: "CX", name: "OpenAI · Codex",
             kind: .codex(home: userHome.appendingPathComponent(".codex"))),
 ]
 

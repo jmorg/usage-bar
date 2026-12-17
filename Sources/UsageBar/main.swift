@@ -112,24 +112,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var out: [AnyView?] = []
         for (i, a) in accounts.enumerated() {
             if i > 0 { out.append(nil) }
-            out.append(AnyView(panel(for: a, now: now)))
+            out.append(panel(for: a, now: now))
         }
+        out.append(nil)
+        out.append(AnyView(PanelFooter(text: footerText(now: now))))
         return out
     }
 
-    func panel(for a: Account, now: Date) -> AccountPanel {
-        let st = states[a.id]
-        let isCodex = a.name.hasPrefix("OpenAI")
-        var updated = ""
-        if let snap = st?.snapshot {
-            let age = now.timeIntervalSince(snap.fetchedAt)
-            updated = snap.source.hasPrefix("last") ? "From your last Codex session on this Mac"
-                : age < 60 ? "Updated just now" : "Updated \(shortDuration(age)) ago"
+    func footerText(now: Date) -> String {
+        let claude = accounts.compactMap { a -> Date? in
+            guard case .claude = a.kind else { return nil }
+            return states[a.id]?.snapshot?.fetchedAt
+        }.min()
+        var parts: [String] = []
+        if let c = claude {
+            let age = now.timeIntervalSince(c)
+            parts.append(age < 60 ? "Updated just now" : "Updated \(shortDuration(age)) ago")
         }
-        return AccountPanel(
-            title: st?.identity?.replacingOccurrences(of: "Claude · ", with: "") ?? (isCodex ? "Codex" : a.name),
-            provider: isCodex ? "OpenAI" : "Claude", plan: st?.snapshot?.plan, snapshot: st?.snapshot,
-            updated: updated, warning: st?.error, now: now)
+        if let codex = accounts.first(where: { if case .codex = $0.kind { true } else { false } }),
+           let snap = states[codex.id]?.snapshot, snap.source.hasPrefix("last") {
+            parts.append("Codex from its last session on this Mac, \(DateFormatter.localizedString(from: snap.fetchedAt, dateStyle: .medium, timeStyle: .none))")
+        }
+        return parts.joined(separator: ". ")
+    }
+
+    func panel(for a: Account, now: Date) -> AnyView {
+        let st = states[a.id]
+        let isCodex = { if case .codex = a.kind { true } else { false } }()
+        let plan = st?.snapshot?.plan?.capitalized
+        let title = [isCodex ? "Codex" : "Claude", plan].compactMap { $0 }.joined(separator: " ")
+        let caption = isCodex ? "OpenAI" : (st?.identity?.replacingOccurrences(of: "Claude · ", with: "") ?? a.name)
+        let timeFmt = DateFormatter(); timeFmt.dateFormat = "h:mm a"
+        let dayFmt = DateFormatter(); dayFmt.dateFormat = "EEE h a"
+        var rows: [WindowRowModel] = []
+        if let snap = st?.snapshot {
+            for (name, raw, fmt) in [("5-hour", snap.fiveHour, timeFmt), ("Weekly", snap.weekly, dayFmt)] {
+                let w = raw.current(at: now)
+                let reset = w.resetsAt.map { "\(fmt.string(from: $0)) · \(shortDuration($0.timeIntervalSince(now)))" } ?? "—"
+                rows.append(WindowRowModel(name: name, window: w, reset: reset,
+                                           idleNote: w.resetsAt == nil ? "unused" : nil))
+            }
+        }
+        return AnyView(AccountGroup(title: title, caption: caption, rows: rows,
+                                    warning: st?.error ?? (st?.snapshot == nil ? "Loading…" : nil), now: now))
     }
 
     func addCommands(to menu: NSMenu) {

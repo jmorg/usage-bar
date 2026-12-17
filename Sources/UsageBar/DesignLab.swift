@@ -70,7 +70,7 @@ extension AppDelegate {
                     self.panel(for: a, now: now)
                 }
             }
-            .frame(width: 380)
+            .frame(width: panelWidth)
             .background(scheme == .dark ? Color(white: 0.16) : Color(white: 0.975))
             .environment(\.colorScheme, scheme)
             let r = ImageRenderer(content: accountsView); r.scale = 2
