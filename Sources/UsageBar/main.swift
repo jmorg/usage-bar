@@ -97,6 +97,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     if let i = r.identity { s.identity = i }
                 case .failure(let e):
                     s.error = e.localizedDescription  // keep the last good snapshot
+                    if let snap = s.snapshot {
+                        s.error! += " · showing the \(HourFormatter(withDay: false).string(from: snap.fetchedAt)) reading"
+                    }
                     if case FetchError.rateLimited = e { s.rateLimited = true }
                 }
                 states[id] = s
@@ -124,7 +127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let data = try? Data(contentsOf: cacheURL),
               let cached = try? JSONDecoder().decode([String: CachedAccount].self, from: data) else { return }
         for (id, c) in cached where accounts.contains(where: { $0.id == id }) {
-            states[id] = AccountState(snapshot: c.snapshot, error: "Last reading; refreshing…", identity: c.identity)
+            states[id] = AccountState(snapshot: c.snapshot, error: "Showing the last saved reading; refreshing", identity: c.identity)
         }
     }
 
@@ -213,7 +216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     name: name, window: w,
                     reset: w.resetsAt.map { fmt.string(from: $0) } ?? "—",
                     countdown: w.resetsAt.map { "in \(shortDuration($0.timeIntervalSince(now)))" } ?? "",
-                    runOut: out.map { (w.length > 86400 ? dayFmt : timeFmt).string(from: $0) },
+                    runOut: out.map { shortDuration($0.timeIntervalSince(now)) },
                     runOutLead: zip2(out, w.resetsAt).map { shortDuration($1.timeIntervalSince($0)) }))
             }
         }

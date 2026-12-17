@@ -35,9 +35,10 @@ func renderBar(_ v: BarVariant, _ accts: [BarAccount], now: Date, ink: NSColor) 
     return NSImage(size: NSSize(width: ceil(width), height: 20), flipped: false) { _ in
         var x: CGFloat = 0
         for a in accts {
-            let alpha: CGFloat = a.stale ? 0.45 : 1
+            let alpha: CGFloat = 1
+            let labelAlpha: CGFloat = a.stale ? 0.3 : 0.62
             (a.label as NSString).draw(at: NSPoint(x: x, y: 4.5),
-                withAttributes: [.font: labelFont, .foregroundColor: ink.withAlphaComponent(0.62 * alpha)])
+                withAttributes: [.font: labelFont, .foregroundColor: ink.withAlphaComponent(labelAlpha)])
             x += lw(a.label) + labelGap
             let bw = body(a)
             let wins = [a.week.current(at: now), a.five.current(at: now)]

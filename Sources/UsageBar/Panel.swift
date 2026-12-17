@@ -97,7 +97,7 @@ struct WindowRow: View {
     }
 
     func caption(_ heat: Heat) -> String {
-        if heat == .hot, let out = model.runOut { return "Runs out ~\(out), \(model.runOutLead ?? "") before reset" }
+        if heat == .hot, let out = model.runOut { return "Runs out in \(out) · \(model.runOutLead ?? "") before reset" }
         if heat == .hot { return "Ahead of pace" }
         return "Slightly ahead of pace"
     }
