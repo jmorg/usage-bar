@@ -1,15 +1,36 @@
 import AppKit
 import SwiftUI
+import UsageCore
 
 /// `UsageBar --snapshot <dir>`: fetch once, render the menu-bar item and the dropdown to PNGs
 /// in light and dark, and exit. Lets a change be checked without the screen or a click.
 extension AppDelegate {
-    func writeSnapshots(to dir: URL) async {
-        await refresh()
+    /// With `cached`, renders the readings the running app last saved instead of fetching:
+    /// the usage endpoint rate-limits bursts, and a render loop should not cause one.
+    func writeSnapshots(to dir: URL, cached: Bool = false) async {
+        if cached { loadCache(); for k in states.keys { states[k]?.error = nil } } else { await refresh() }
         let now = Date()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        for (name, appearance, scheme) in [("dark", NSAppearance.Name.darkAqua, ColorScheme.dark),
-                                           ("light", .aqua, .light)] {
+        await render(to: dir, suffix: "", now: now)
+        // Demo state, not real data: account 1 ahead of pace on both windows.
+        let real = states
+        if let id = accounts.first?.id {
+            var s = states[id] ?? AccountState()
+            let blank = UsageWindow(usedPercent: 0, resetsAt: nil, length: UsageWindow.week)
+            var snap = s.snapshot ?? UsageSnapshot(fiveHour: blank, weekly: blank, fetchedAt: now, source: "demo", plan: "max")
+            s.error = nil
+            snap.fiveHour = UsageWindow(usedPercent: 64, resetsAt: now.addingTimeInterval(3.4 * 3600), length: UsageWindow.fiveHours)
+            snap.weekly = UsageWindow(usedPercent: 71, resetsAt: now.addingTimeInterval(2.6 * 86400), length: UsageWindow.week)
+            s.snapshot = snap; states[id] = s
+            await render(to: dir, suffix: "-demo-over", now: now)
+        }
+        states = real
+    }
+
+    func render(to dir: URL, suffix: String, now: Date) async {
+        for (name0, appearance, scheme) in [("dark", NSAppearance.Name.darkAqua, ColorScheme.dark),
+                                            ("light", .aqua, .light)] {
+            let name = name0 + suffix
             NSAppearance(named: appearance)!.performAsCurrentDrawingAppearance {
                 let bar = barImage(now: now)
                 let scale: CGFloat = 3

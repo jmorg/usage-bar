@@ -39,7 +39,7 @@ let accounts: [Account] = [
     Account(id: "claude-1", short: "C1", name: "Claude #1", kind: .claude(configDir: nil)),
     Account(id: "claude-2", short: "C2", name: "Claude #2",
             kind: .claude(configDir: userHome.appendingPathComponent(".claude-tac").path)),
-    Account(id: "openai", short: "AI", name: "OpenAI · Codex",
+    Account(id: "openai", short: "CX", name: "OpenAI · Codex",
             kind: .codex(home: userHome.appendingPathComponent(".codex"))),
 ]
 
@@ -132,23 +132,92 @@ private func fetchCodex(home dir: URL) async throws -> UsageSnapshot {
     return try codexFromSessionLogs(home: dir)
 }
 
-/// Live numbers, only while Codex's own access token is still valid. We never refresh it
-/// ourselves: that rotates the refresh token in auth.json underneath Codex.
+/// Live numbers from the service ChatGPT's own Codex usage page reads, so they include Codex
+/// use on the web. Codex renews its access token only when the CLI runs; when it has expired, we
+/// renew it the way the CLI does and write the result back to auth.json, which the CLI reads on
+/// its next start. We skip renewing while a codex process runs, so the two never race on the
+/// single-use refresh token.
 private func fetchCodexAPI(home dir: URL) async throws -> UsageSnapshot {
-    let data = try Data(contentsOf: dir.appendingPathComponent("auth.json"))
-    guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let tokens = obj["tokens"] as? [String: Any],
-          let token = tokens["access_token"] as? String else { throw FetchError.noCredentials("auth.json") }
-    guard let exp = jwtExpiry(token), exp > Date().addingTimeInterval(60) else { throw FetchError.tokenExpired("run `codex`") }
+    var tokens = try codexTokens(home: dir)
+    // The server expires access tokens well before their JWT `exp` (seen: a token stated valid for
+    // ten more days answered 401 token_expired). Renew on the stated expiry or on a 401, once.
+    if (tokens["access_token"].flatMap(jwtExpiry) ?? .distantPast) < Date().addingTimeInterval(60) {
+        tokens = try await renewCodexTokens(home: dir)
+    }
+    do {
+        return try await codexUsage(tokens)
+    } catch FetchError.http(401) {
+        return try await codexUsage(try await renewCodexTokens(home: dir))
+    }
+}
+
+private func codexUsage(_ tokens: [String: String]) async throws -> UsageSnapshot {
+    guard let token = tokens["access_token"] else { throw FetchError.noCredentials("auth.json") }
     var req = URLRequest(url: URL(string: "https://chatgpt.com/backend-api/wham/usage")!)
     req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-    if let acct = tokens["account_id"] as? String { req.setValue(acct, forHTTPHeaderField: "ChatGPT-Account-Id") }
+    if let acct = tokens["account_id"] { req.setValue(acct, forHTTPHeaderField: "ChatGPT-Account-Id") }
     req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
     req.timeoutInterval = 20
     let (body, resp) = try await URLSession.shared.data(for: req)
     let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-    guard code == 200 else { throw FetchError.http(code) }
+    guard code == 200 else { throw code == 429 ? FetchError.rateLimited : FetchError.http(code) }
     return try parseCodexAPI(body, now: Date())
+}
+
+private func codexTokens(home dir: URL) throws -> [String: String] {
+    let data = try Data(contentsOf: dir.appendingPathComponent("auth.json"))
+    guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let tokens = obj["tokens"] as? [String: Any] else { throw FetchError.noCredentials("auth.json") }
+    return tokens.compactMapValues { $0 as? String }
+}
+
+private func codexIsRunning() -> Bool {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+    p.arguments = ["-x", "codex"]
+    p.standardOutput = Pipe(); p.standardError = Pipe()
+    guard (try? p.run()) != nil else { return false }
+    p.waitUntilExit()
+    return p.terminationStatus == 0
+}
+
+private func renewCodexTokens(home dir: URL) async throws -> [String: String] {
+    guard !codexIsRunning() else { throw FetchError.tokenExpired("codex is running; it will renew it") }
+    let file = dir.appendingPathComponent("auth.json")
+    let raw = try Data(contentsOf: file)
+    guard let obj = try JSONSerialization.jsonObject(with: raw) as? [String: Any],
+          let refresh = (obj["tokens"] as? [String: Any])?["refresh_token"] as? String
+    else { throw FetchError.noCredentials("auth.json") }
+
+    var req = URLRequest(url: URL(string: "https://auth.openai.com/oauth/token")!)
+    req.httpMethod = "POST"
+    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+    req.httpBody = try JSONSerialization.data(withJSONObject: [
+        "client_id": "app_EMoamEEZ73f0CkXaXp7hrann",   // Codex CLI's public OAuth client
+        "grant_type": "refresh_token",
+        "refresh_token": refresh,
+        "scope": "openid profile email",
+    ])
+    req.timeoutInterval = 20
+    let (body, resp) = try await URLSession.shared.data(for: req)
+    guard (resp as? HTTPURLResponse)?.statusCode == 200,
+          let fresh = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
+          fresh["access_token"] is String else {
+        throw FetchError.tokenExpired("run `codex login`")
+    }
+
+    // One backup of the file as Codex last wrote it, before our first write.
+    let backup = dir.appendingPathComponent("auth.json.usagebar-backup")
+    if !FileManager.default.fileExists(atPath: backup.path) {
+        // Holds tokens: owner-only, like auth.json itself.
+        FileManager.default.createFile(atPath: backup.path, contents: raw, attributes: [.posixPermissions: 0o600])
+    }
+
+    let out = try mergeRenewedCodexAuth(raw, renewal: fresh, now: Date())
+    try out.write(to: file, options: .atomic)
+    try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+    return try codexTokens(home: dir)
 }
 
 /// Codex writes a rate_limits snapshot into the session log on every turn.

@@ -1,92 +1,78 @@
 import AppKit
-import SwiftUI
 import UsageCore
 
-// The menu-bar item. Variant A (numerals) ships; tracks and rings stay for --variants.
+// The menu-bar item. Per account: a label, then the 5-hour % over the weekly %.
+// Calm by default. A bare ▲ marks a window slightly ahead of pace (5-10 points); a red pill
+// with ▲ marks one ahead by more than 10, on course to run out before its reset. The pill is a
+// change of shape, not just hue: red text measured about 1:1 on the owner's tinted menu bar.
 
 enum PaceInk {
-    // Diverging pair, validated with the dataviz validator (light and dark surfaces, CVD).
-    static let under = NSColor(srgbRed: 0x2f / 255, green: 0x7c / 255, blue: 0xf6 / 255, alpha: 1)
+    // Red from a diverging pair validated with the dataviz palette validator (light, dark, CVD).
     static let over = NSColor(srgbRed: 0xe5 / 255, green: 0x48 / 255, blue: 0x4d / 255, alpha: 1)
 }
 
-struct BarAccount { var label: String; var five: UsageWindow; var week: UsageWindow; var stale = false }
+struct BarAccount {
+    var label: String
+    var five: UsageWindow
+    var week: UsageWindow
+    var stale = false    // last refresh failed: the label fades, the numbers keep full contrast
+    var noData = false   // nothing read yet: shows "…"
+    var hasFive = true   // false on a plan with no 5-hour window: that row shows "–"
+}
 
-enum BarVariant: String, CaseIterable { case numerals, tracks, rings }
+/// Both windows have no running reading: nothing in use.
+func isIdle(_ a: BarAccount, now: Date) -> Bool {
+    a.five.current(at: now).resetsAt == nil && a.week.current(at: now).resetsAt == nil
+}
 
-func renderBar(_ v: BarVariant, _ accts: [BarAccount], now: Date, ink: NSColor) -> NSImage {
+private func cell(_ w: UsageWindow, now: Date) -> (text: String, over: Bool) {
+    let over = w.pace(at: now) == .over
+    let ahead = (w.paceDelta(at: now) ?? 0) > 5
+    return ((ahead ? "▲" : "") + percent(w.usedPercent), over)
+}
+
+func renderBar(_ accts: [BarAccount], now: Date, ink: NSColor) -> NSImage {
     let labelFont = NSFont.systemFont(ofSize: 10, weight: .bold)
     let digits = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
     let gap: CGFloat = 10, labelGap: CGFloat = 4
-    func lw(_ s: String) -> CGFloat { (s as NSString).size(withAttributes: [.font: labelFont]).width }
+    func width(_ s: String, _ f: NSFont) -> CGFloat { (s as NSString).size(withAttributes: [.font: f]).width }
+    func placeholder(_ a: BarAccount) -> String? { a.noData ? "…" : isIdle(a, now: now) ? "–" : nil }
     func body(_ a: BarAccount) -> CGFloat {
-        switch v {
-        case .numerals:
-            return [a.five, a.week].map { (percent($0.current(at: now).usedPercent) as NSString).size(withAttributes: [.font: digits]).width + 6 }.max()!
-        case .tracks: return 22
-        case .rings: return 17
-        }
+        if let p = placeholder(a) { return width(p, digits) + 6 }
+        return [a.five, a.week].map { width(cell($0.current(at: now), now: now).text, digits) + 6 }.max()!
     }
-    let width = accts.reduce(0) { $0 + lw($1.label) + labelGap + body($1) } + gap * CGFloat(accts.count - 1)
-    return NSImage(size: NSSize(width: ceil(width), height: 20), flipped: false) { _ in
+    let total = accts.reduce(0) { $0 + width($1.label, labelFont) + labelGap + body($1) } + gap * CGFloat(accts.count - 1)
+
+    return NSImage(size: NSSize(width: ceil(total), height: 20), flipped: false) { _ in
         var x: CGFloat = 0
         for a in accts {
-            let alpha: CGFloat = a.stale ? 0.45 : 1
-            (a.label as NSString).draw(at: NSPoint(x: x, y: 4.5),
-                withAttributes: [.font: labelFont, .foregroundColor: ink.withAlphaComponent(0.62 * alpha)])
-            x += lw(a.label) + labelGap
+            (a.label as NSString).draw(at: NSPoint(x: x, y: 4.5), withAttributes: [
+                .font: labelFont, .foregroundColor: ink.withAlphaComponent(a.stale ? 0.3 : 0.62)])
+            x += width(a.label, labelFont) + labelGap
             let bw = body(a)
-            let wins = [a.five.current(at: now), a.week.current(at: now)]
-            switch v {
-            case .numerals:
-                for (r, w) in wins.enumerated() {
-                    let y: CGFloat = r == 0 ? 10 : 0
-                    let over = w.pace(at: now) == .over
-                    let idle = w.resetsAt == nil
-                    let s = percent(w.usedPercent) as NSString
-                    let tw = s.size(withAttributes: [.font: digits]).width
-                    if over {
+            if let p = placeholder(a) {
+                (p as NSString).draw(at: NSPoint(x: x + 3, y: 4.5),
+                    withAttributes: [.font: digits, .foregroundColor: ink.withAlphaComponent(0.55)])
+            } else {
+                for (row, raw) in [a.five, a.week].enumerated() {
+                    let w = raw.current(at: now)
+                    let y: CGFloat = row == 0 ? 10 : 0
+                    if row == 0 && !a.hasFive {
+                        let tw = width("–", digits)
+                        ("–" as NSString).draw(at: NSPoint(x: x + bw - tw - 3, y: y - 0.5),
+                            withAttributes: [.font: digits, .foregroundColor: ink.withAlphaComponent(0.55)])
+                        continue
+                    }
+                    let c = cell(w, now: now)
+                    let tw = width(c.text, digits)
+                    if c.over {
                         PaceInk.over.setFill()
-                        NSBezierPath(roundedRect: NSRect(x: x + bw - tw - 6, y: y + 0.5, width: tw + 6, height: 10), xRadius: 5, yRadius: 5).fill()
+                        NSBezierPath(roundedRect: NSRect(x: x + bw - tw - 6, y: y + 1, width: tw + 6, height: 9),
+                                     xRadius: 4.5, yRadius: 4.5).fill()
                     }
-                    s.draw(at: NSPoint(x: x + bw - tw - 3, y: y - 0.5), withAttributes: [
-                        .font: digits, .foregroundColor: over ? .white : ink.withAlphaComponent((idle ? 0.55 : 1) * alpha)])
-                }
-            case .tracks:
-                for (r, w) in wins.enumerated() {
-                    let y: CGFloat = r == 0 ? 12 : 4.5
-                    let over = w.pace(at: now) == .over
-                    ink.withAlphaComponent(0.28 * alpha).setFill()
-                    NSBezierPath(roundedRect: NSRect(x: x, y: y, width: bw, height: 3.5), xRadius: 1.75, yRadius: 1.75).fill()
-                    if w.usedPercent > 0 {
-                        (over ? PaceInk.over : ink.withAlphaComponent(alpha)).setFill()
-                        NSBezierPath(roundedRect: NSRect(x: x, y: y, width: max(3.5, bw * min(w.usedPercent, 100) / 100), height: 3.5), xRadius: 1.75, yRadius: 1.75).fill()
-                    }
-                    if let e = w.expectedPercent(at: now) {
-                        ink.withAlphaComponent(alpha).setFill()
-                        NSRect(x: x + min(bw - 1, bw * e / 100), y: y - 1.5, width: 1, height: 6.5).fill()
-                    }
-                }
-            case .rings:
-                let c = NSPoint(x: x + bw / 2, y: 10)
-                for (r, w) in wins.reversed().enumerated() {   // outer = weekly, inner = 5-hour
-                    let radius: CGFloat = r == 0 ? 7.2 : 3.6
-                    let over = w.pace(at: now) == .over
-                    let track = NSBezierPath(); track.appendArc(withCenter: c, radius: radius, startAngle: 0, endAngle: 360)
-                    track.lineWidth = 2.2; ink.withAlphaComponent(0.28 * alpha).setStroke(); track.stroke()
-                    if w.usedPercent > 0 {
-                        let arc = NSBezierPath()
-                        arc.appendArc(withCenter: c, radius: radius, startAngle: 90, endAngle: 90 - 360 * min(w.usedPercent, 100) / 100, clockwise: true)
-                        arc.lineWidth = 2.2; arc.lineCapStyle = .round
-                        (over ? PaceInk.over : ink.withAlphaComponent(alpha)).setStroke(); arc.stroke()
-                    }
-                    if r == 0, let e = w.expectedPercent(at: now) {
-                        let ang = (90 - 360 * e / 100) * .pi / 180
-                        let t = NSBezierPath()
-                        t.move(to: NSPoint(x: c.x + cos(ang) * (radius - 2.6), y: c.y + sin(ang) * (radius - 2.6)))
-                        t.line(to: NSPoint(x: c.x + cos(ang) * (radius + 2.6), y: c.y + sin(ang) * (radius + 2.6)))
-                        t.lineWidth = 1; ink.withAlphaComponent(alpha).setStroke(); t.stroke()
-                    }
+                    let color: NSColor = c.over ? .white : ink.withAlphaComponent(w.resetsAt == nil ? 0.55 : 1)
+                    (c.text as NSString).draw(at: NSPoint(x: x + bw - tw - 3, y: y - 0.5),
+                                              withAttributes: [.font: digits, .foregroundColor: color])
                 }
             }
             x += bw + gap
@@ -95,3 +81,14 @@ func renderBar(_ v: BarVariant, _ accts: [BarAccount], now: Date, ink: NSColor) 
     }
 }
 
+extension AppDelegate {
+    func barAccounts() -> [BarAccount] {
+        accounts.map { a in
+            let st = states[a.id]
+            let blank = UsageWindow(usedPercent: 0, resetsAt: nil, length: UsageWindow.fiveHours)
+            return BarAccount(label: a.short, five: st?.snapshot?.fiveHour ?? blank, week: st?.snapshot?.weekly ?? blank,
+                              stale: st?.error != nil, noData: st?.snapshot == nil,
+                              hasFive: st?.snapshot?.hasFiveHour ?? true)
+        }
+    }
+}

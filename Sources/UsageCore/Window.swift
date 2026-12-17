@@ -1,7 +1,7 @@
 import Foundation
 
 /// One rate-limit window (the 5-hour or the weekly one) as a provider reported it.
-public struct UsageWindow: Equatable, Sendable {
+public struct UsageWindow: Equatable, Sendable, Codable {
     public var usedPercent: Double
     public var resetsAt: Date?
     public var length: TimeInterval
@@ -46,6 +46,17 @@ public struct UsageWindow: Equatable, Sendable {
         expectedPercent(at: now).map { usedPercent - $0 }
     }
 
+    /// When usage reaches 100% if spending continues at the rate so far; nil if that is after
+    /// the reset (you will not run out) or there is no rate yet.
+    public func runOutDate(at now: Date) -> Date? {
+        guard let r = resetsAt, usedPercent > 0 else { return nil }
+        let start = r.addingTimeInterval(-length)
+        let elapsed = now.timeIntervalSince(start)
+        guard elapsed > 0 else { return nil }
+        let t = start.addingTimeInterval(elapsed * 100 / usedPercent)
+        return t < r ? max(t, now) : nil
+    }
+
     public func pace(at now: Date) -> Pace {
         paceDelta(at: now).map { Pace(delta: $0) } ?? .unknown
     }
@@ -71,12 +82,16 @@ public enum Pace: Equatable, Sendable {
     }
 }
 
-public struct UsageSnapshot: Equatable, Sendable {
+public struct UsageSnapshot: Equatable, Sendable, Codable {
     public var fiveHour: UsageWindow
     public var weekly: UsageWindow
     public var fetchedAt: Date
     public var source: String
     public var plan: String?
+    /// False when the plan reports no 5-hour window at all (e.g. a weekly-only plan).
+    /// Optional so readings saved before this field existed still decode.
+    public var fiveHourLimited: Bool?
+    public var hasFiveHour: Bool { fiveHourLimited ?? true }
 
     public init(fiveHour: UsageWindow, weekly: UsageWindow, fetchedAt: Date, source: String, plan: String? = nil) {
         self.plan = plan
