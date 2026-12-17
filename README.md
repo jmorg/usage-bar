@@ -1,33 +1,42 @@
 # UsageBar
 
-A macOS menu-bar meter for three AI plan limits: two Claude logins and OpenAI Codex. Each
-account shows its 5-hour usage (top) over its weekly usage (bottom).
+A macOS menu-bar meter for three AI plan limits: two Claude logins and OpenAI Codex. It answers
+two questions at a glance: am I on pace, and when does each window refill?
 
-The bar stays calm: a number only changes when its window is **ahead of an even pace** (more
-than 10 points over), and then it turns into a red pill. The pill is a change of shape as well
-as color on purpose: on a tinted menu bar, red text measured 1.00:1 against the background.
-Faded numbers mean idle or a failed refresh.
+**Menu bar.** Per account (C1, C2, CX), the 5-hour usage sits over the weekly usage. The bar
+stays calm while you are on or under pace. A bare ▲ marks a window slightly ahead of an even
+spend (5 to 10 points); a red pill with ▲ marks one more than 10 points ahead. The pill changes
+shape as well as color because red text measured about 1:1 on a tinted menu bar. `–` means the
+account is idle, `…` that nothing has been read yet, and a faded label that the last refresh
+failed (the numbers then show the last saved reading).
 
-The dropdown gives each account a chart of its week: the dashed diagonal is an even spend, the
-shaded triangle is the budget so far, the dot is now, and the dotted line projects the current
-rate to the reset. Below it, each window shows its usage, the distance from even pace in points
-(blue under, red over; a colorblind-safe pair), and when it refills.
+**Dropdown.** Per account, one row per window: a bar with a tick where an even spend would be by
+now, the percent, and the reset time with a countdown. Ahead of pace adds a line; well ahead
+says how soon the current rate runs out ("Runs out in 54m · 2h 30m before reset"). An idle
+account takes one line.
 
-To move the item, hold ⌘ and drag it in the menu bar; the position is remembered.
+To move the item, hold ⌘ and drag it in the menu bar; the position is remembered. On a full
+menu bar macOS hides the leftmost items first, so drag UsageBar toward the clock if it vanishes.
 
 ## Install
 
 ```sh
 ./install.sh            # builds, signs ad hoc, installs ~/Applications/UsageBar.app, launches it
-swift test              # pace, projection and parser tests
-.build/release/UsageBar --snapshot /tmp/ub   # fetch once, write bar and dropdown PNGs (light and dark), exit
+swift test              # pace, projection, parser and Codex auth tests
 ```
 
-`--snapshot` is the quick check for a UI change: about a second per pass, no screen or click needed.
-`--variants <dir>` renders the three bar treatments (numerals, tracks, rings) side by side on a
-tinted, dark and light bar, with a labelled demo over-pace state.
-
 Turn on **Open at Login** from the dropdown.
+
+## Checking a UI change
+
+```sh
+bin=$(swift build -c release --show-bin-path)/UsageBar
+$bin --snapshot /tmp/ub --cached   # render from the running app's last readings; no network
+$bin --snapshot /tmp/ub            # fetch, then render
+```
+
+Either writes the bar and the dropdown as PNGs in light and dark, plus a labelled demo state with
+account 1 ahead of pace, in about a second. Prefer `--cached`: see the rate limit below.
 
 ## Where the numbers come from
 
@@ -35,12 +44,14 @@ Turn on **Open at Login** from the dropdown.
 |---|---|---|
 | C1 | `GET api.anthropic.com/api/oauth/usage` | Claude Code's Keychain item for the default `~/.claude` config |
 | C2 | same | Keychain item for `CLAUDE_CONFIG_DIR=~/.claude-tac` (`Claude Code-credentials-<sha256(dir)[:8]>`) |
-| AI | `GET chatgpt.com/backend-api/wham/usage`, else the last `rate_limits` line in `~/.codex/sessions` | `~/.codex/auth.json` |
+| CX | `GET chatgpt.com/backend-api/wham/usage` (includes Codex use on chatgpt.com), else the last `rate_limits` line in `~/.codex/sessions` | `~/.codex/auth.json` |
 
 The account list is `accounts` in `Sources/UsageBar/Providers.swift`. The menu names each
 Claude account by the email its own profile endpoint reports.
 
-Data refreshes every 5 minutes, on wake, and from **Refresh Now**. Pace redraws every minute.
+Data refreshes every 5 minutes, on wake, and from **Refresh Now**. Pace redraws every minute. The
+last good reading per account is kept in `~/Library/Application Support/UsageBar/last-readings.json`
+and shown at launch.
 
 ## Known limits
 
@@ -53,7 +64,7 @@ Data refreshes every 5 minutes, on wake, and from **Refresh Now**. Pace redraws 
   which the CLI reads on its next start. It skips this while a `codex` process runs, and before its
   first write it keeps one owner-only copy of the file as `auth.json.usagebar-backup`. If renewal
   fails, it falls back to the last local Codex session and asks for `codex login`.
-- **The Anthropic usage endpoint rate-limits bursts**, and TokenEater polling the same account
-  counts against it. UsageBar retries after 1, 2, then 4 minutes, and shows the last saved reading
+- **The Anthropic usage endpoint rate-limits bursts** (HTTP 429), and any other tool polling the
+  same account, such as TokenEater, counts against it. UsageBar retries after 1, 2, then 4 minutes, and shows the last saved reading
   in the meantime.
 - These endpoints are undocumented and could change.
