@@ -17,6 +17,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let refreshEvery: TimeInterval = 5 * 60
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        if let i = CommandLine.arguments.firstIndex(of: "--variants") {
+            let dir = URL(fileURLWithPath: CommandLine.arguments.dropFirst(i + 1).first ?? "variants")
+            Task { await writeVariants(to: dir); exit(0) }
+            return
+        }
         if let i = CommandLine.arguments.firstIndex(of: "--snapshot") {
             let dir = URL(fileURLWithPath: CommandLine.arguments.dropFirst(i + 1).first ?? "snapshots")
             Task { await writeSnapshots(to: dir); exit(0) }
