@@ -11,6 +11,19 @@ struct AccountState {
 }
 
 /// The last good reading per account, so a relaunch shows numbers at once instead of a blank bar.
+/// "Sat 10 PM" on the hour, "Sat 10:14 PM" otherwise.
+struct HourFormatter {
+    let withDay: Bool
+    func string(from d: Date) -> String {
+        let f = DateFormatter()
+        let onHour = Calendar.current.component(.minute, from: d) == 0
+        f.dateFormat = (withDay ? "EEE " : "") + (onHour ? "h a" : "h:mm a")
+        return f.string(from: d)
+    }
+}
+
+func zip2<A, B>(_ a: A?, _ b: B?) -> (A, B)? { if let a, let b { (a, b) } else { nil } }
+
 struct CachedAccount: Codable { var snapshot: UsageSnapshot; var identity: String? }
 
 let cacheURL: URL = {
@@ -184,8 +197,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let title = [isCodex ? "Codex" : "Claude", plan].compactMap { $0 }.joined(separator: " ")
         let email = st?.identity?.replacingOccurrences(of: "Claude · ", with: "")
         let caption = isCodex ? "OpenAI" : (email?.split(separator: "@").last.map(String.init) ?? "")
-        let timeFmt = DateFormatter(); timeFmt.dateFormat = "h:mm a"
-        let dayFmt = DateFormatter(); dayFmt.dateFormat = "EEE h a"
+        let timeFmt = HourFormatter(withDay: false)
+        let dayFmt = HourFormatter(withDay: true)
         var rows: [WindowRowModel] = []
         var idle: String?
         if let snap = st?.snapshot {
@@ -194,12 +207,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let since = DateFormatter(); since.dateFormat = "MMM d"
                 idle = "idle since \(since.string(from: snap.fetchedAt))"
             }
-            rows.append(WindowRowModel(name: "Week", window: week,
-                reset: week.resetsAt.map { dayFmt.string(from: $0) } ?? "—",
-                runOut: week.runOutDate(at: now).map { dayFmt.string(from: $0) }))
-            rows.append(WindowRowModel(name: "5h", window: five,
-                reset: five.resetsAt.map { "in \(shortDuration($0.timeIntervalSince(now)))" } ?? "—",
-                runOut: five.runOutDate(at: now).map { timeFmt.string(from: $0) }))
+            for (name, w, fmt) in [("Week", week, dayFmt), ("5h", five, timeFmt)] {
+                let out = w.runOutDate(at: now)
+                rows.append(WindowRowModel(
+                    name: name, window: w,
+                    reset: w.resetsAt.map { fmt.string(from: $0) } ?? "—",
+                    countdown: w.resetsAt.map { "in \(shortDuration($0.timeIntervalSince(now)))" } ?? "",
+                    runOut: out.map { (w.length > 86400 ? dayFmt : timeFmt).string(from: $0) },
+                    runOutLead: zip2(out, w.resetsAt).map { shortDuration($1.timeIntervalSince($0)) }))
+            }
         }
         let warning = st?.error ?? (st?.snapshot == nil ? "Loading…" : nil)
         return AnyView(AccountGroup(badge: a.short, title: title, caption: caption, help: email, rows: rows,

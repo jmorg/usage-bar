@@ -7,13 +7,15 @@ import UsageCore
 // Quiet when fine. Slightly ahead (5-10 pts) turns the percent orange; ahead (>10) turns it
 // red with ▲ and adds when the current rate runs out.
 
-let panelWidth: CGFloat = 330
+let panelWidth: CGFloat = 352
 
 struct WindowRowModel {
     var name: String
     var window: UsageWindow   // resolved with current(at:)
-    var reset: String
-    var runOut: String?
+    var reset: String         // "Sat 10 PM", "1:30 PM"
+    var countdown: String     // "in 2d 12h"
+    var runOut: String?       // "10:43 AM"
+    var runOutLead: String?   // "3h" before the reset
 }
 
 enum Heat { case calm, warm, hot
@@ -66,25 +68,38 @@ struct WindowRow: View {
     var body: some View {
         let w = model.window
         let heat = Heat(w, now: now)
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Text(model.name).font(.system(size: 11)).foregroundStyle(.secondary)
                     .frame(width: 31, alignment: .leading)
                 UsageBar(used: w.usedPercent, expected: w.expectedPercent(at: now), heat: heat).frame(height: 6)
-                Text((heat == .hot ? "▲ " : "") + percent(w.usedPercent))
+                Text(percent(w.usedPercent))
                     .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(heat.color ?? .primary)
-                    .frame(width: 52, alignment: .trailing)
-                Text(model.reset).font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary)
-                    .frame(width: 70, alignment: .trailing)
+                    .foregroundStyle(heat == .hot ? Color(PaceInk.over) : .primary)
+                    .frame(width: 40, alignment: .trailing)
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text(model.reset).font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary)
+                        .lineLimit(1).fixedSize()
+                    Text(model.countdown).font(.system(size: 10).monospacedDigit()).foregroundStyle(.tertiary)
+                }
+                .frame(width: 86, alignment: .trailing)
             }
-            if heat == .hot, let out = model.runOut {
-                Text("Runs out ~\(out) at this rate").font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color(PaceInk.over)).padding(.leading, 39)
-            } else if heat == .warm {
-                Text("Slightly ahead of pace").font(.system(size: 11)).foregroundStyle(.orange).padding(.leading, 39)
+            if heat != .calm {
+                HStack(spacing: 4) {
+                    Image(systemName: heat == .hot ? "exclamationmark.triangle.fill" : "arrowtriangle.up.fill")
+                        .font(.system(size: 9)).foregroundStyle(heat.color!)
+                    Text(caption(heat)).font(.system(size: 11, weight: heat == .hot ? .semibold : .regular))
+                        .foregroundStyle(heat == .hot ? .primary : .secondary)
+                }
+                .padding(.leading, 39)
             }
         }
+    }
+
+    func caption(_ heat: Heat) -> String {
+        if heat == .hot, let out = model.runOut { return "Runs out ~\(out), \(model.runOutLead ?? "") before reset" }
+        if heat == .hot { return "Ahead of pace" }
+        return "Slightly ahead of pace"
     }
 }
 
@@ -101,14 +116,14 @@ struct UsageBar: View {
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: h / 2).fill(Color.primary.opacity(0.09))
                 if used > 0 {
-                    RoundedRectangle(cornerRadius: fill < h ? 0 : h / 2)
-                        .fill(heat.color ?? Color.primary.opacity(0.5))
-                        .frame(width: max(2, fill))
+                    Capsule().fill(heat.color ?? Color.secondary)
+                        .frame(width: max(6, fill))
                 }
                 if let e = expected {
-                    RoundedRectangle(cornerRadius: 1).fill(Color.primary.opacity(0.6))
-                        .frame(width: 2, height: h + 6)
-                        .offset(x: min(w - 2, max(0, w * e / 100 - 1)))
+                    // Taller and thinner than any fill, so it never reads as usage.
+                    Capsule().fill(Color.primary.opacity(0.7))
+                        .frame(width: 1.5, height: h + 8)
+                        .offset(x: min(w - 1.5, max(0, w * e / 100 - 0.75)))
                 }
             }
         }

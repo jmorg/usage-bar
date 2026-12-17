@@ -26,7 +26,7 @@ func renderBar(_ v: BarVariant, _ accts: [BarAccount], now: Date, ink: NSColor) 
         switch v {
         case .numerals:
             if a.noData || isIdle(a) { return ((a.noData ? "…" : "–") as NSString).size(withAttributes: [.font: digits]).width + 6 }
-            return [a.five, a.week].map { ((($0.current(at: now).pace(at: now) == .over) ? "▲" : "") + percent($0.current(at: now).usedPercent) as NSString).size(withAttributes: [.font: digits]).width + 6 }.max()!
+            return [a.five, a.week].map { ((($0.current(at: now).paceDelta(at: now) ?? 0) > 5 ? "▲" : "") + percent($0.current(at: now).usedPercent) as NSString).size(withAttributes: [.font: digits]).width + 6 }.max()!
         case .tracks: return 22
         case .rings: return 17
         }
@@ -49,8 +49,9 @@ func renderBar(_ v: BarVariant, _ accts: [BarAccount], now: Date, ink: NSColor) 
                 for (r, w) in wins.enumerated() {
                     let y: CGFloat = r == 0 ? 10 : 0
                     let over = w.pace(at: now) == .over
+                    let warm = !over && (w.paceDelta(at: now) ?? 0) > 5
                     let idle = w.resetsAt == nil
-                    let s = ((over ? "▲" : "") + percent(w.usedPercent)) as NSString
+                    let s = ((over || warm ? "▲" : "") + percent(w.usedPercent)) as NSString
                     let tw = s.size(withAttributes: [.font: digits]).width
                     if over {
                         PaceInk.over.setFill()
