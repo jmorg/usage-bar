@@ -41,7 +41,7 @@ func renderBar(_ v: BarVariant, _ accts: [BarAccount], now: Date, ink: NSColor) 
                 withAttributes: [.font: labelFont, .foregroundColor: ink.withAlphaComponent(labelAlpha)])
             x += lw(a.label) + labelGap
             let bw = body(a)
-            let wins = [a.week.current(at: now), a.five.current(at: now)]
+            let wins = [a.five.current(at: now), a.week.current(at: now)]
             switch v {
             case .numerals where a.noData || isIdle(a):
                 let s = (a.noData ? "…" : "–") as NSString

@@ -142,7 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func redraw() {
         item.button?.image = barImage(now: Date())
-        item.button?.toolTip = "Top: weekly · Bottom: 5-hour\nRed pill: ahead of an even pace"
+        item.button?.toolTip = "Top: 5-hour · Bottom: weekly\n▲ slightly ahead of pace · red pill: runs out before reset"
     }
 
     func barImage(now: Date) -> NSImage {
@@ -210,7 +210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let since = DateFormatter(); since.dateFormat = "MMM d"
                 idle = "idle since \(since.string(from: snap.fetchedAt))"
             }
-            for (name, w, fmt) in [("Week", week, dayFmt), ("5h", five, timeFmt)] {
+            for (name, w, fmt) in [("5h", five, timeFmt), ("Week", week, dayFmt)] {
                 let out = w.runOutDate(at: now)
                 rows.append(WindowRowModel(
                     name: name, window: w,

@@ -44,11 +44,16 @@ Data refreshes every 5 minutes, on wake, and from **Refresh Now**. Pace redraws 
 
 ## Known limits
 
-- **UsageBar never refreshes an OAuth token.** Refreshing rotates the refresh token
-  underneath the CLI that owns it. When a token has expired, the dropdown says which command
-  to run (`claude`, `CLAUDE_CONFIG_DIR=~/.claude-tac claude`, or `codex`), and the bar keeps
-  the last reading, dimmed.
-- **Codex numbers can be old.** Codex's access token lasts a short time. Once it has expired,
-  the numbers come from your last local Codex session. Usage from Codex cloud or another
-  machine is missing until you next run Codex here.
+- **Claude tokens are never renewed by UsageBar.** Renewing would replace the login Claude Code
+  stores in the Keychain. When a Claude token has expired, the dropdown says which command to run
+  (`claude` or `CLAUDE_CONFIG_DIR=~/.claude-tac claude`), and the bar keeps the last reading.
+- **Codex tokens are renewed by UsageBar**, because the CLI renews its token only when it runs,
+  and without a fresh token the live numbers (which include Codex use on chatgpt.com) are
+  unavailable. UsageBar renews it the way the CLI does and writes it back to `~/.codex/auth.json`,
+  which the CLI reads on its next start. It skips this while a `codex` process runs, and before its
+  first write it keeps one owner-only copy of the file as `auth.json.usagebar-backup`. If renewal
+  fails, it falls back to the last local Codex session and asks for `codex login`.
+- **The Anthropic usage endpoint rate-limits bursts**, and TokenEater polling the same account
+  counts against it. UsageBar retries after 1, 2, then 4 minutes, and shows the last saved reading
+  in the meantime.
 - These endpoints are undocumented and could change.
