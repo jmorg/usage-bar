@@ -47,7 +47,9 @@ public func parseCodexRateLimits(_ rl: [String: Any], fetchedAt: Date, source: S
                                    resetsAt: number(w["resets_at"]).map { Date(timeIntervalSince1970: $0) },
                                    length: minutes * 60))
     }
-    return try snapshot(from: windows, fetchedAt: fetchedAt, source: source)
+    var s = try snapshot(from: windows, fetchedAt: fetchedAt, source: source)
+    s.plan = rl["plan_type"] as? String
+    return s
 }
 
 /// Response of GET https://chatgpt.com/backend-api/wham/usage
@@ -63,7 +65,9 @@ public func parseCodexAPI(_ data: Data, now: Date) throws -> UsageSnapshot {
         if reset == nil, let after = number(w["reset_after_seconds"]) { reset = now.addingTimeInterval(after) }
         windows.append(UsageWindow(usedPercent: used, resetsAt: reset, length: length))
     }
-    return try snapshot(from: windows, fetchedAt: now, source: "OpenAI API")
+    var s = try snapshot(from: windows, fetchedAt: now, source: "OpenAI API")
+    s.plan = obj["plan_type"] as? String
+    return s
 }
 
 /// Assigns windows to the 5-hour and weekly slots by their length, not their order.

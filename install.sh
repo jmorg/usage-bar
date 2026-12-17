@@ -25,6 +25,12 @@ PLIST
 codesign --force --sign - "$app"
 mkdir -p "$dest"
 pkill -x UsageBar 2>/dev/null || true
+for _ in {1..50}; do pgrep -x UsageBar >/dev/null || break; sleep 0.1; done
 rm -rf "$dest/UsageBar.app" && cp -R "$app" "$dest/"
-open "$dest/UsageBar.app"
+# A just-replaced bundle can fail its first launch (-600) until LaunchServices catches up.
+for _ in 1 2 3 4 5; do
+  open "$dest/UsageBar.app" 2>/dev/null && sleep 1 && pgrep -x UsageBar >/dev/null && break
+  sleep 1
+done
+pgrep -x UsageBar >/dev/null || { echo "UsageBar did not start" >&2; exit 1; }
 echo "Installed $dest/UsageBar.app"

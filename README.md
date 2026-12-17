@@ -1,22 +1,29 @@
 # UsageBar
 
 A macOS menu-bar meter for three AI plan limits: two Claude logins and OpenAI Codex. Each
-account shows its 5-hour usage (top) and weekly usage (bottom), with a dot for pace:
+account shows its 5-hour usage (top) over its weekly usage (bottom). Each number is colored
+by pace against an even spend across its window:
 
-- green: under pace (more than 10 points below an even spend across the window)
-- blue: on pace (within 10 points)
+- green: under pace (more than 10 points below even)
+- normal text color: on pace (within 10 points)
 - red: ahead of pace (more than 10 points above)
-- hollow ring: pace unknown (the window reset since the last reading)
+- faded: pace unknown or idle; a dimmed column means the last refresh failed
 
-The dropdown gives each window's reset time and countdown, the even-pace figure, and where
-you will land at reset if you keep the current rate.
+The dropdown shows, for each window, the usage, the signed pace in points (`−58 pts`), a bar
+with a tick where an even spend would be by now, the reset time and countdown, and where you
+are heading by reset at the current rate.
+
+To move the item, hold ⌘ and drag it in the menu bar; the position is remembered.
 
 ## Install
 
 ```sh
 ./install.sh            # builds, signs ad hoc, installs ~/Applications/UsageBar.app, launches it
 swift test              # pace, projection and parser tests
+.build/release/UsageBar --snapshot /tmp/ub   # fetch once, write bar and dropdown PNGs (light and dark), exit
 ```
+
+`--snapshot` is the quick check for a UI change: about a second per pass, no screen or click needed.
 
 Turn on **Open at Login** from the dropdown.
 

@@ -58,3 +58,11 @@ let now = Date(timeIntervalSince1970: 1_800_000_000)
     #expect(shortDuration(3 * 86400 + 4 * 3600 + 59) == "3d 4h")
     #expect(shortDuration(30) == "1m")
 }
+
+@Test func signedPaceDelta() {
+    let half = now.addingTimeInterval(UsageWindow.week / 2)
+    let d = UsageWindow(usedPercent: 12, resetsAt: half, length: UsageWindow.week).paceDelta(at: now)
+    #expect(d.map(signedPoints) == "−38 pts")
+    #expect(signedPoints(12.4) == "+12 pts")
+    #expect(signedPoints(0.3) == "even")
+}

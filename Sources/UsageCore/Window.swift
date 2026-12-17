@@ -41,9 +41,13 @@ public struct UsageWindow: Equatable, Sendable {
         return usedPercent / f
     }
 
+    /// Points above (+) or below (-) an even spend; nil when the reset time is unknown.
+    public func paceDelta(at now: Date) -> Double? {
+        expectedPercent(at: now).map { usedPercent - $0 }
+    }
+
     public func pace(at now: Date) -> Pace {
-        guard let expected = expectedPercent(at: now) else { return .unknown }
-        return Pace(delta: usedPercent - expected)
+        paceDelta(at: now).map { Pace(delta: $0) } ?? .unknown
     }
 }
 
@@ -72,8 +76,10 @@ public struct UsageSnapshot: Equatable, Sendable {
     public var weekly: UsageWindow
     public var fetchedAt: Date
     public var source: String
+    public var plan: String?
 
-    public init(fiveHour: UsageWindow, weekly: UsageWindow, fetchedAt: Date, source: String) {
+    public init(fiveHour: UsageWindow, weekly: UsageWindow, fetchedAt: Date, source: String, plan: String? = nil) {
+        self.plan = plan
         self.fiveHour = fiveHour
         self.weekly = weekly
         self.fetchedAt = fetchedAt

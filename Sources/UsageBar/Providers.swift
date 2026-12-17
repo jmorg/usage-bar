@@ -114,13 +114,13 @@ private func fetchClaude(configDir: String?, wantIdentity: Bool) async throws ->
     case 429: throw FetchError.rateLimited
     default: throw FetchError.http(code)
     }
-    let snap = try parseClaudeUsage(data, now: Date())
+    var snap = try parseClaudeUsage(data, now: Date())
+    snap.plan = oauth["subscriptionType"] as? String
     var identity: String?
     if wantIdentity, let (p, code) = try? await claudeGET("/api/oauth/profile", token: token), code == 200,
        let prof = try? JSONSerialization.jsonObject(with: p) as? [String: Any],
        let acct = prof["account"] as? [String: Any], let email = acct["email"] as? String {
-        let plan = (oauth["subscriptionType"] as? String).map { " (\($0.capitalized))" } ?? ""
-        identity = "Claude · \(email)\(plan)"
+        identity = "Claude · \(email)"
     }
     return FetchResult(snapshot: snap, identity: identity)
 }
