@@ -81,7 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func redraw() {
         item.button?.image = barImage(now: Date())
-        item.button?.toolTip = "Top: 5-hour · Bottom: weekly\nRed pill: ahead of an even pace"
+        item.button?.toolTip = "Top: weekly · Bottom: 5-hour\nRed pill: ahead of an even pace"
     }
 
     func barImage(now: Date) -> NSImage {
@@ -120,20 +120,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func footerText(now: Date) -> String {
-        let claude = accounts.compactMap { a -> Date? in
+        let fetched = accounts.compactMap { a -> Date? in
             guard case .claude = a.kind else { return nil }
             return states[a.id]?.snapshot?.fetchedAt
         }.min()
-        var parts: [String] = []
-        if let c = claude {
-            let age = now.timeIntervalSince(c)
-            parts.append(age < 60 ? "Updated just now" : "Updated \(shortDuration(age)) ago")
-        }
-        if let codex = accounts.first(where: { if case .codex = $0.kind { true } else { false } }),
-           let snap = states[codex.id]?.snapshot, snap.source.hasPrefix("last") {
-            parts.append("Codex from its last session on this Mac, \(DateFormatter.localizedString(from: snap.fetchedAt, dateStyle: .medium, timeStyle: .none))")
-        }
-        return parts.joined(separator: ". ")
+        guard let f = fetched else { return "" }
+        let age = now.timeIntervalSince(f)
+        return age < 60 ? "Updated just now" : "Updated \(shortDuration(age)) ago"
     }
 
     func panel(for a: Account, now: Date) -> AnyView {
@@ -141,19 +134,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let isCodex = { if case .codex = a.kind { true } else { false } }()
         let plan = st?.snapshot?.plan?.capitalized
         let title = [isCodex ? "Codex" : "Claude", plan].compactMap { $0 }.joined(separator: " ")
-        let caption = isCodex ? "OpenAI" : (st?.identity?.replacingOccurrences(of: "Claude · ", with: "") ?? a.name)
+        let caption = isCodex ? "" : (st?.identity?.replacingOccurrences(of: "Claude · ", with: "") ?? "")
         let timeFmt = DateFormatter(); timeFmt.dateFormat = "h:mm a"
         let dayFmt = DateFormatter(); dayFmt.dateFormat = "EEE h a"
+        let runFmt = DateFormatter(); runFmt.dateFormat = "EEE h a"
         var rows: [WindowRowModel] = []
+        var idle: String?
         if let snap = st?.snapshot {
-            for (name, raw, fmt) in [("5-hour", snap.fiveHour, timeFmt), ("Weekly", snap.weekly, dayFmt)] {
-                let w = raw.current(at: now)
-                let reset = w.resetsAt.map { "\(fmt.string(from: $0)) · \(shortDuration($0.timeIntervalSince(now)))" } ?? "—"
-                rows.append(WindowRowModel(name: name, window: w, reset: reset,
-                                           idleNote: w.resetsAt == nil ? "unused" : nil))
+            let week = snap.weekly.current(at: now), five = snap.fiveHour.current(at: now)
+            if week.resetsAt == nil && five.resetsAt == nil {
+                let since = DateFormatter(); since.dateFormat = "MMM d"
+                idle = "idle since \(since.string(from: snap.fetchedAt))"
+            }
+            for (name, w, fmt) in [("Weekly", week, dayFmt), ("5-hour", five, timeFmt)] {
+                let reset = w.resetsAt.map { "resets \(fmt.string(from: $0)) · in \(shortDuration($0.timeIntervalSince(now)))" } ?? "no reset pending"
+                let out = w.runOutDate(at: now).map { (w.length > 86400 ? runFmt : timeFmt).string(from: $0) }
+                rows.append(WindowRowModel(name: name, window: w, reset: reset, runOut: out))
             }
         }
-        return AnyView(AccountGroup(title: title, caption: caption, rows: rows,
+        return AnyView(AccountGroup(title: title, caption: caption, rows: rows, idleLine: idle,
                                     warning: st?.error ?? (st?.snapshot == nil ? "Loading…" : nil), now: now))
     }
 

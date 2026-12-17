@@ -66,3 +66,13 @@ let now = Date(timeIntervalSince1970: 1_800_000_000)
     #expect(signedPoints(12.4) == "+12 pts")
     #expect(signedPoints(0.3) == "even")
 }
+
+@Test func runOutDateOnlyWhenBeforeReset() {
+    // Halfway through the week at 80%: 100% arrives at 62.5% of the week, before the reset.
+    let reset = now.addingTimeInterval(UsageWindow.week / 2)
+    let hot = UsageWindow(usedPercent: 80, resetsAt: reset, length: UsageWindow.week)
+    let start = reset.addingTimeInterval(-UsageWindow.week)
+    #expect(abs(hot.runOutDate(at: now)!.timeIntervalSince(start) - UsageWindow.week * 0.625) < 1)
+    #expect(UsageWindow(usedPercent: 30, resetsAt: reset, length: UsageWindow.week).runOutDate(at: now) == nil)
+    #expect(UsageWindow(usedPercent: 0, resetsAt: reset, length: UsageWindow.week).runOutDate(at: now) == nil)
+}

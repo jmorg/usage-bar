@@ -22,7 +22,7 @@ func renderBar(_ v: BarVariant, _ accts: [BarAccount], now: Date, ink: NSColor) 
     func body(_ a: BarAccount) -> CGFloat {
         switch v {
         case .numerals:
-            return [a.five, a.week].map { (percent($0.current(at: now).usedPercent) as NSString).size(withAttributes: [.font: digits]).width + 6 }.max()!
+            return [a.five, a.week].map { ((($0.current(at: now).pace(at: now) == .over) ? "▲" : "") + percent($0.current(at: now).usedPercent) as NSString).size(withAttributes: [.font: digits]).width + 6 }.max()!
         case .tracks: return 22
         case .rings: return 17
         }
@@ -36,14 +36,14 @@ func renderBar(_ v: BarVariant, _ accts: [BarAccount], now: Date, ink: NSColor) 
                 withAttributes: [.font: labelFont, .foregroundColor: ink.withAlphaComponent(0.62 * alpha)])
             x += lw(a.label) + labelGap
             let bw = body(a)
-            let wins = [a.five.current(at: now), a.week.current(at: now)]
+            let wins = [a.week.current(at: now), a.five.current(at: now)]
             switch v {
             case .numerals:
                 for (r, w) in wins.enumerated() {
                     let y: CGFloat = r == 0 ? 10 : 0
                     let over = w.pace(at: now) == .over
                     let idle = w.resetsAt == nil
-                    let s = percent(w.usedPercent) as NSString
+                    let s = ((over ? "▲" : "") + percent(w.usedPercent)) as NSString
                     let tw = s.size(withAttributes: [.font: digits]).width
                     if over {
                         PaceInk.over.setFill()

@@ -46,6 +46,17 @@ public struct UsageWindow: Equatable, Sendable {
         expectedPercent(at: now).map { usedPercent - $0 }
     }
 
+    /// When usage reaches 100% if spending continues at the rate so far; nil if that is after
+    /// the reset (you will not run out) or there is no rate yet.
+    public func runOutDate(at now: Date) -> Date? {
+        guard let r = resetsAt, usedPercent > 0 else { return nil }
+        let start = r.addingTimeInterval(-length)
+        let elapsed = now.timeIntervalSince(start)
+        guard elapsed > 0 else { return nil }
+        let t = start.addingTimeInterval(elapsed * 100 / usedPercent)
+        return t < r ? max(t, now) : nil
+    }
+
     public func pace(at now: Date) -> Pace {
         paceDelta(at: now).map { Pace(delta: $0) } ?? .unknown
     }
