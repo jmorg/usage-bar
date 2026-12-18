@@ -116,7 +116,7 @@ struct UsageBar: View {
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: h / 2).fill(Color.primary.opacity(0.09))
                 if used > 0 {
-                    Capsule().fill(heat.color ?? Color.secondary)
+                    Capsule().fill(heat.color ?? Color(nsColor: .systemGreen))
                         .frame(width: max(6, fill))
                 }
                 if let e = expected {

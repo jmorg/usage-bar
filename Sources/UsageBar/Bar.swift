@@ -1,14 +1,32 @@
 import AppKit
 import UsageCore
 
-// The menu-bar item. Per account: a label, then the 5-hour % over the weekly %.
-// Calm by default. A bare ▲ marks a window slightly ahead of pace (5-10 points); a red pill
-// with ▲ marks one ahead by more than 10, on course to run out before its reset. The pill is a
-// change of shape, not just hue: red text measured about 1:1 on the owner's tinted menu bar.
+// The menu-bar item. Per account: a label, then the 5-hour % over the weekly %, colored like
+// TokenEater: green while on or under pace, yellow with ▲ when slightly ahead (5-10 points), and
+// a red pill with ▲ when more than 10 points ahead. Red stays a pill because red text measured
+// about 1:1 on the owner's tinted bar; the green and yellow were picked by measurement there
+// (3.2:1 and 3.0:1, against 3.9:1 for white).
 
 enum PaceInk {
     // Red from a diverging pair validated with the dataviz palette validator (light, dark, CVD).
     static let over = NSColor(srgbRed: 0xe5 / 255, green: 0x48 / 255, blue: 0x4d / 255, alpha: 1)
+}
+
+enum BarInk {
+    /// Menu-bar text over a dark or tinted bar is light; over a light bar, dark. Each state has both.
+    static let fine = dynamic(dark: 0x9CFF8A, light: 0x1A7F37)
+    static let ahead = dynamic(dark: 0xFFE066, light: 0x9A6700)
+
+    static func dynamic(dark: Int, light: Int) -> NSColor {
+        func c(_ h: Int) -> NSColor {
+            NSColor(srgbRed: CGFloat((h >> 16) & 255) / 255, green: CGFloat((h >> 8) & 255) / 255,
+                    blue: CGFloat(h & 255) / 255, alpha: 1)
+        }
+        return NSColor(name: nil) { ap in
+            ap.bestMatch(from: [.darkAqua, .aqua, .vibrantDark, .vibrantLight]) == .darkAqua
+                || ap.bestMatch(from: [.darkAqua, .aqua, .vibrantDark, .vibrantLight]) == .vibrantDark ? c(dark) : c(light)
+        }
+    }
 }
 
 struct BarAccount {
@@ -25,10 +43,10 @@ func isIdle(_ a: BarAccount, now: Date) -> Bool {
     a.five.current(at: now).resetsAt == nil && a.week.current(at: now).resetsAt == nil
 }
 
-private func cell(_ w: UsageWindow, now: Date) -> (text: String, over: Bool) {
+private func cell(_ w: UsageWindow, now: Date) -> (text: String, over: Bool, ahead: Bool) {
     let over = w.pace(at: now) == .over
     let ahead = (w.paceDelta(at: now) ?? 0) > 5
-    return ((ahead ? "▲" : "") + percent(w.usedPercent), over)
+    return ((ahead ? "▲" : "") + percent(w.usedPercent), over, ahead && !over)
 }
 
 func renderBar(_ accts: [BarAccount], now: Date, ink: NSColor) -> NSImage {
@@ -70,7 +88,9 @@ func renderBar(_ accts: [BarAccount], now: Date, ink: NSColor) -> NSImage {
                         NSBezierPath(roundedRect: NSRect(x: x + bw - tw - 6, y: y + 1, width: tw + 6, height: 9),
                                      xRadius: 4.5, yRadius: 4.5).fill()
                     }
-                    let color: NSColor = c.over ? .white : ink.withAlphaComponent(w.resetsAt == nil ? 0.55 : 1)
+                    let color: NSColor = c.over ? .white
+                        : w.resetsAt == nil ? ink.withAlphaComponent(0.55)   // no running window
+                        : c.ahead ? BarInk.ahead : BarInk.fine
                     (c.text as NSString).draw(at: NSPoint(x: x + bw - tw - 3, y: y - 0.5),
                                               withAttributes: [.font: digits, .foregroundColor: color])
                 }
